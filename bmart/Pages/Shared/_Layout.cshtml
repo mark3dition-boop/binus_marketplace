@@ -1,0 +1,37 @@
+﻿@inject IConfiguration Configuration
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - Binus Marketplace</title>
+
+    <!-- 1. CSS Global (Navbar, Header Terautentikasi, & Komponen Dasar) -->
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+
+    <!-- 2. CSS Spesifik Masing-Masing Halaman -->
+    @await RenderSectionAsync("Styles", required: false)
+</head>
+<body>
+    <div id="toast-container" class="toast-container"></div>
+
+    <header class="top-navbar">
+        <a asp-page="/Index" class="brand-link">
+            <span class="brand-badge">BM</span>
+            <span class="brand-title">Binus Marketplace</span>
+        </a>
+        <!-- Diisi otomatis oleh initAuthenticatedNavbar() pada halaman setelah login -->
+        <div id="nav-actions" class="nav-actions"></div>
+    </header>
+
+    <main>
+        @RenderBody()
+    </main>
+
+    <script>
+        window.API_BASE_URL = "@(Configuration["ApiSettings:BaseUrl"] ?? "http://localhost:5082/api/v1")";
+    </script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

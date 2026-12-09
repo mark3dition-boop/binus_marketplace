@@ -1,0 +1,91 @@
+@page
+@model bmart.Pages.LoginModel
+@{
+    ViewData["Title"] = "Login";
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/auth.css" asp-append-version="true" />
+}
+
+<div class="auth-wrapper">
+    <div class="auth-card">
+        <h1 class="auth-title">Login to BM</h1>
+
+        <form id="loginForm" novalidate>
+            <div class="form-group">
+                <label for="username">Username</label>
+                <input type="text" id="username" class="form-control" placeholder="Enter username" autocomplete="username" />
+                <span id="usernameError" class="error-label"></span>
+            </div>
+
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" class="form-control" placeholder="Enter password" autocomplete="current-password" />
+                <span id="passwordError" class="error-label"></span>
+            </div>
+
+            <div class="login-submit-wrap">
+                <button type="submit" id="btnLogin" class="btn btn-primary">Login</button>
+            </div>
+        </form>
+
+        <div class="auth-divider-or">or</div>
+
+        <a asp-page="/Register" class="btn btn-outline">Register New Account</a>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    if (getAuthToken()) {
+        window.location.href = "/Index";
+    }
+
+    const usernameInput = document.getElementById("username");
+    const passwordInput = document.getElementById("password");
+    const btnLogin = document.getElementById("btnLogin");
+
+    usernameInput.addEventListener("input", () => clearFieldError("username", "usernameError"));
+    passwordInput.addEventListener("input", () => clearFieldError("password", "passwordError"));
+
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+
+        const username = usernameInput.value.trim();
+        usernameInput.value = username;
+        const password = passwordInput.value;
+
+        let isValid = true;
+        if (!username) {
+            setFieldError("username", "usernameError", "Username wajib diisi.");
+            isValid = false;
+        }
+        if (!password) {
+            setFieldError("password", "passwordError", "Password wajib diisi.");
+            isValid = false;
+        }
+        if (!isValid) return;
+
+        btnLogin.disabled = true;
+        btnLogin.textContent = "Logging in...";
+
+        const res = await apiRequest("/auth/login", {
+            method: "POST",
+            body: JSON.stringify({ username, password })
+        });
+
+        btnLogin.disabled = false;
+        btnLogin.textContent = "Login";
+
+        if (res.ok && res.data?.token) {
+            saveAuthSession(res.data.token, res.data.user);
+            window.location.href = "/Index";
+        } else if (res.status === 429) {
+            showToast("Terlalu banyak percobaan, coba lagi nanti", "error");
+        } else {
+            showToast(res.data?.message || "Username atau password salah", "error");
+        }
+    });
+</script>
+}

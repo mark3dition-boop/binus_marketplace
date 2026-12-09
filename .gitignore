@@ -1,0 +1,26 @@
+# Build & runtime .NET
+bin/
+obj/
+out/
+publish/
+*.dll
+*.exe
+*.pdb
+*.cache
+
+# IDE & Editor (VS Code / Visual Studio)
+.vscode/
+.vs/
+*.user
+*.suo
+*.sln.docstates
+
+# Sistem Operasi (macOS & Windows)
+.DS_Store
+Thumbs.db
+
+# Log & Environment Lokal
+*.log
+logs/
+.env
+appsettings.Development.json

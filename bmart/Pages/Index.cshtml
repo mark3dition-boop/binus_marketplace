@@ -1,0 +1,238 @@
+﻿@page
+@model bmart.Pages.IndexModel
+@{
+    ViewData["Title"] = "Home";
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/home.css" asp-append-version="true" />
+}
+
+<div class="dashboard-container">
+    <!-- SECTION 1: MY LISTINGS -->
+    <section class="section-block">
+        <div class="section-header-row">
+            <h2 class="section-title">My Listings</h2>
+            <a asp-page="/CreateListing" class="btn-create-listing">+ Create Listing</a>
+        </div>
+
+        <div class="search-bar-wrap">
+            <input type="text" id="myListingsSearch" class="search-pill-input" placeholder="Search in My Listings..." />
+        </div>
+
+        <div id="myListingsGrid" class="product-grid">
+            <div class="empty-grid-msg">Memuat barang jualan Anda...</div>
+        </div>
+
+        <div id="myListingsPagination" class="pagination-bar"></div>
+    </section>
+
+    <!-- SECTION 2: MARKETPLACE -->
+    <section class="section-block">
+        <div class="section-header-row">
+            <h2 class="section-title">Marketplace</h2>
+        </div>
+
+        <div class="search-bar-wrap">
+            <input type="text" id="marketplaceSearch" class="search-pill-input" placeholder="Search items in Marketplace..." />
+        </div>
+
+        <div id="marketplaceGrid" class="product-grid">
+            <div class="empty-grid-msg">Memuat katalog marketplace...</div>
+        </div>
+
+        <div id="marketplacePagination" class="pagination-bar"></div>
+    </section>
+</div>
+
+@section Scripts {
+<script>
+    let allMyListings = [];
+    let filteredMyListings = [];
+    let myPage = 1;
+    const MY_PAGE_SIZE = 4;
+
+    let marketPage = 1;
+    const MARKET_PAGE_SIZE = 8; // Maksimal 30 data awal = hingga 4 halaman (8, 8, 8, 6)
+
+    if (requireAuth()) {
+        initAuthenticatedNavbar();
+        initDashboard();
+    }
+
+    async function initDashboard() {
+        await Promise.all([
+            fetchMyListings(),
+            fetchMarketplace(1, "")
+        ]);
+
+        // Pencarian My Listings (tidak wajib isi; kosong = maksimal 30 data teratas)
+        const mySearchInput = document.getElementById("myListingsSearch");
+        mySearchInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+                e.preventDefault();
+                filterMyListings(mySearchInput.value);
+            }
+        });
+        mySearchInput.addEventListener("input", () => {
+            filterMyListings(mySearchInput.value);
+        });
+
+        // Pencarian Marketplace (Enter saat kosong = maksimal 30 data teratas tanpa filter)
+        const marketSearchInput = document.getElementById("marketplaceSearch");
+        marketSearchInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+                e.preventDefault();
+                fetchMarketplace(1, marketSearchInput.value.trim());
+            }
+        });
+        marketSearchInput.addEventListener("input", () => {
+            if (marketSearchInput.value.trim() === "") {
+                fetchMarketplace(1, "");
+            }
+        });
+    }
+
+    // --- SECTION 1: MY LISTINGS ---
+    async function fetchMyListings() {
+        const grid = document.getElementById("myListingsGrid");
+        try {
+            const res = await apiRequest("/products/my-listings");
+            if (!res.ok) {
+                grid.innerHTML = `<div class="empty-grid-msg">Gagal memuat My Listings (${res.status}).</div>`;
+                return;
+            }
+            allMyListings = Array.isArray(res.data) ? res.data : (res.data?.items || []);
+            filteredMyListings = allMyListings.slice(0, 30);
+            renderMyListingsPage(1);
+        } catch (err) {
+            console.error("Error fetchMyListings:", err);
+            grid.innerHTML = `<div class="empty-grid-msg">Terjadi kesalahan saat memuat My Listings.</div>`;
+        }
+    }
+
+    function filterMyListings(keyword) {
+        const q = keyword.trim().toLowerCase();
+        filteredMyListings = q
+            ? allMyListings.filter(item => (item.itemName || "").toLowerCase().includes(q))
+            : allMyListings.slice(0, 30);
+        renderMyListingsPage(1);
+    }
+
+    function renderMyListingsPage(page) {
+        myPage = page;
+        const grid = document.getElementById("myListingsGrid");
+        const totalItems = filteredMyListings.length;
+        const totalPages = Math.max(1, Math.ceil(totalItems / MY_PAGE_SIZE));
+        if (myPage > totalPages) myPage = totalPages;
+
+        if (totalItems === 0) {
+            grid.innerHTML = `<div class="empty-grid-msg">Belum ada produk di My Listings.</div>`;
+            document.getElementById("myListingsPagination").innerHTML = "";
+            return;
+        }
+
+        const start = (myPage - 1) * MY_PAGE_SIZE;
+        const slice = filteredMyListings.slice(start, start + MY_PAGE_SIZE);
+
+        grid.innerHTML = slice.map(item => createProductCardHtml(item, true)).join("");
+        renderPagination("myListingsPagination", myPage, totalPages, (targetPage) => {
+            renderMyListingsPage(targetPage);
+        });
+    }
+
+    // --- SECTION 2: MARKETPLACE ---
+    async function fetchMarketplace(page, search) {
+        marketPage = page;
+        const grid = document.getElementById("marketplaceGrid");
+        const paginationEl = document.getElementById("marketplacePagination");
+
+        try {
+            const query = encodeURIComponent(search || "");
+            const res = await apiRequest(`/products?search=${query}&page=${page}&pageSize=${MARKET_PAGE_SIZE}`);
+
+            if (!res.ok || !res.data) {
+                grid.innerHTML = `<div class="empty-grid-msg">Gagal memuat katalog Marketplace (${res.status}).</div>`;
+                paginationEl.innerHTML = "";
+                return;
+            }
+
+            let items = [];
+            let totalPages = 1;
+
+            if (Array.isArray(res.data)) {
+                // Jika API mengembalikan array langsung, lakukan pemotongan 30 data & paginasi di sisi klien
+                const activeAll = res.data.filter(item => !item.isSold).slice(0, 30);
+                totalPages = Math.max(1, Math.ceil(activeAll.length / MARKET_PAGE_SIZE));
+                if (marketPage > totalPages) marketPage = totalPages;
+                const start = (marketPage - 1) * MARKET_PAGE_SIZE;
+                items = activeAll.slice(start, start + MARKET_PAGE_SIZE);
+            } else {
+                // Jika API mengembalikan objek paginasi { page, pageSize, totalItems, totalPages, items }
+                const rawItems = res.data.items || res.data.Items || [];
+                items = rawItems.filter(item => !item.isSold);
+                totalPages = Math.max(1, res.data.totalPages || res.data.TotalPages || 1);
+            }
+
+            if (items.length === 0) {
+                grid.innerHTML = `<div class="empty-grid-msg">Tidak ada produk yang ditemukan di Marketplace.</div>`;
+                paginationEl.innerHTML = "";
+                return;
+            }
+
+            grid.innerHTML = items.map(item => createProductCardHtml(item, false)).join("");
+            renderPagination("marketplacePagination", marketPage, totalPages, (targetPage) => {
+                const currentSearch = document.getElementById("marketplaceSearch").value.trim();
+                fetchMarketplace(targetPage, currentSearch);
+            });
+        } catch (err) {
+            console.error("Error fetchMarketplace:", err);
+            grid.innerHTML = `<div class="empty-grid-msg">Terjadi kesalahan saat memproses data Marketplace.</div>`;
+            paginationEl.innerHTML = "";
+        }
+    }
+
+    // --- KARTU PRODUK & PAGINASI DINAMIS (SPA) ---
+    function createProductCardHtml(item, showSoldBadge) {
+        const thumb = item.thumbnail || FALLBACK_IMAGE;
+        const soldTag = (showSoldBadge && item.isSold)
+            ? `<span class="sold-badge">SOLD</span>`
+            : "";
+
+        return `
+            <a href="/ProductDetail?id=${item.productId}" class="product-card">
+                <div class="product-img-wrap">
+                    <img src="${thumb}" alt="${escapeHtml(item.itemName)}" onerror="this.onerror=null;this.src='${FALLBACK_IMAGE}';" />
+                    ${soldTag}
+                </div>
+                <div class="product-card-title" title="${escapeHtml(item.itemName)}">${escapeHtml(item.itemName)}</div>
+                <div class="product-card-price">${formatIDR(item.price)}</div>
+            </a>
+        `;
+    }
+
+    function renderPagination(containerId, currentPage, totalPages, onPageClick) {
+        const container = document.getElementById(containerId);
+        if (!container) return;
+
+        let html = `<button type="button" class="page-btn" data-page="${currentPage - 1}" ${currentPage <= 1 ? "disabled" : ""}>&laquo; Prev</button>`;
+
+        for (let p = 1; p <= totalPages; p++) {
+            html += `<button type="button" class="page-btn ${p === currentPage ? "active" : ""}" data-page="${p}">${p}</button>`;
+        }
+
+        html += `<button type="button" class="page-btn" data-page="${currentPage + 1}" ${currentPage >= totalPages ? "disabled" : ""}>Next &raquo;</button>`;
+
+        container.innerHTML = html;
+
+        container.querySelectorAll(".page-btn:not(:disabled)").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const target = parseInt(btn.getAttribute("data-page"), 10);
+                if (!isNaN(target) && target !== currentPage) {
+                    onPageClick(target);
+                }
+            });
+        });
+    }
+</script>
+}

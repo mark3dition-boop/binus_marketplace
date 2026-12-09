@@ -1,0 +1,292 @@
+@page
+@model bmart.Pages.CreateListingModel
+@{
+    ViewData["Title"] = "Create New Listing";
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/create-listing.css" asp-append-version="true" />
+}
+
+<div class="listing-page-wrapper">
+    <div class="listing-form-card">
+        <h1 class="listing-form-title">Create New Listing</h1>
+
+        <form id="createListingForm" novalidate>
+            <!-- Item Name -->
+            <div class="form-group">
+                <label for="itemName">Item Name</label>
+                <input type="text" id="itemName" class="form-control" maxlength="150" placeholder="Contoh: MacBook Air M1 2020 8/256GB" />
+                <span id="itemNameError" class="error-label"></span>
+            </div>
+
+            <!-- Price -->
+            <div class="form-group">
+                <label for="price">Price (IDR)</label>
+                <input type="text" id="price" class="form-control" inputmode="numeric" placeholder="Contoh: 9500000" />
+                <div class="input-hint">Masukkan angka murni lebih dari 0 tanpa titik atau koma pemisah ribuan.</div>
+                <span id="priceError" class="error-label"></span>
+            </div>
+
+            <!-- Description -->
+            <div class="form-group">
+                <label for="description">Description</label>
+                <textarea id="description" class="form-control" rows="5" maxlength="2000" placeholder="Jelaskan kondisi barang, kelengkapan, dan lokasi COD..."></textarea>
+                <div class="textarea-meta-row">
+                    <span id="descriptionError" class="error-label"></span>
+                    <span id="descCounter" class="char-counter">0 / 2000</span>
+                </div>
+            </div>
+
+            <!-- Product Images (1 - 10) -->
+            <div class="form-group">
+                <label>Product Photos <span id="photoCountLabel">(0 / 10)</span></label>
+                <input type="file" id="imageInput" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple hidden />
+
+                <div id="uploadDropzone" class="upload-dropzone" tabindex="0" role="button" aria-label="Upload product photos">
+                    <div class="upload-icon">
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                            <polyline points="21 15 16 10 5 21"></polyline>
+                        </svg>
+                    </div>
+                    <div class="upload-main-text">Klik untuk memilih foto atau seret file ke sini</div>
+                    <div class="upload-sub-text">Format: .jpg, .jpeg, .png &bull; Minimal 1 foto, maksimal 10 foto</div>
+                </div>
+
+                <span id="imagesError" class="error-label"></span>
+                <div id="imagePreviewGrid" class="image-preview-grid"></div>
+            </div>
+
+            <div class="form-actions-row">
+                <a asp-page="/Index" class="btn btn-outline">Cancel</a>
+                <button type="submit" id="btnSubmit" class="btn btn-primary">Create Listing</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    if (requireAuth()) {
+        initAuthenticatedNavbar();
+    }
+
+    const MAX_IMAGES = 10;
+    const ALLOWED_TYPES = ["image/jpeg", "image/png"];
+    const ALLOWED_EXT_REGEX = /\.(jpe?g|png)$/i;
+
+    let selectedImages = []; // Array of { name, dataUrl }
+
+    const itemNameInput = document.getElementById("itemName");
+    const priceInput = document.getElementById("price");
+    const descInput = document.getElementById("description");
+    const descCounter = document.getElementById("descCounter");
+    const imageInput = document.getElementById("imageInput");
+    const uploadDropzone = document.getElementById("uploadDropzone");
+    const imagePreviewGrid = document.getElementById("imagePreviewGrid");
+    const photoCountLabel = document.getElementById("photoCountLabel");
+    const btnSubmit = document.getElementById("btnSubmit");
+
+    // Hapus error inline saat user mengetik ulang
+    itemNameInput.addEventListener("input", () => clearFieldError("itemName", "itemNameError"));
+    priceInput.addEventListener("input", () => clearFieldError("price", "priceError"));
+    descInput.addEventListener("input", () => {
+        clearFieldError("description", "descriptionError");
+        const len = descInput.value.length;
+        descCounter.textContent = `${len} / 2000`;
+        descCounter.classList.toggle("limit-near", len >= 1800);
+    });
+
+    // Interaksi Dropzone (Klik, Keyboard, & Drag-and-Drop)
+    uploadDropzone.addEventListener("click", () => imageInput.click());
+    uploadDropzone.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            imageInput.click();
+        }
+    });
+
+    uploadDropzone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        uploadDropzone.classList.add("dragover");
+    });
+
+    uploadDropzone.addEventListener("dragleave", () => {
+        uploadDropzone.classList.remove("dragover");
+    });
+
+    uploadDropzone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        uploadDropzone.classList.remove("dragover");
+        if (e.dataTransfer?.files?.length) {
+            handleSelectedFiles(e.dataTransfer.files);
+        }
+    });
+
+    imageInput.addEventListener("change", () => {
+        if (imageInput.files?.length) {
+            handleSelectedFiles(imageInput.files);
+            imageInput.value = "";
+        }
+    });
+
+    function readFileAsDataUrl(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
+            reader.readAsDataURL(file);
+        });
+    }
+
+    async function handleSelectedFiles(fileList) {
+        const files = Array.from(fileList);
+        const validFiles = [];
+        let hasInvalidFormat = false;
+
+        for (const file of files) {
+            const isValidType = ALLOWED_TYPES.includes(file.type) || ALLOWED_EXT_REGEX.test(file.name);
+            if (!isValidType) {
+                hasInvalidFormat = true;
+                continue;
+            }
+            validFiles.push(file);
+        }
+
+        if (hasInvalidFormat) {
+            showToast("Hanya file berformat .jpg, .jpeg, atau .png yang diperbolehkan.", "error");
+        }
+
+        if (validFiles.length === 0) return;
+
+        const remainingSlots = MAX_IMAGES - selectedImages.length;
+        if (remainingSlots <= 0) {
+            showToast("Maksimal 10 foto yang dapat diunggah.", "error");
+            return;
+        }
+
+        let filesToProcess = validFiles;
+        if (validFiles.length > remainingSlots) {
+            showToast(`Maksimal 10 foto. Hanya ${remainingSlots} foto pertama yang ditambahkan.`, "error");
+            filesToProcess = validFiles.slice(0, remainingSlots);
+        }
+
+        for (const file of filesToProcess) {
+            try {
+                const dataUrl = await readFileAsDataUrl(file);
+                selectedImages.push({ name: file.name, dataUrl });
+            } catch {
+                showToast(`Gagal memproses file ${file.name}.`, "error");
+            }
+        }
+
+        clearFieldError("uploadDropzone", "imagesError");
+        renderImagePreviews();
+    }
+
+    function renderImagePreviews() {
+        photoCountLabel.textContent = `(${selectedImages.length} / ${MAX_IMAGES})`;
+
+        if (selectedImages.length === 0) {
+            imagePreviewGrid.innerHTML = "";
+            return;
+        }
+
+        imagePreviewGrid.innerHTML = selectedImages.map((img, idx) => `
+            <div class="preview-item">
+                <img src="${img.dataUrl}" alt="${escapeHtml(img.name)}" />
+                ${idx === 0 ? `<span class="cover-badge">Cover</span>` : ""}
+                <button type="button" class="btn-remove-preview" data-index="${idx}" title="Hapus foto" aria-label="Hapus foto">&times;</button>
+            </div>
+        `).join("");
+
+        imagePreviewGrid.querySelectorAll(".btn-remove-preview").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const index = parseInt(btn.getAttribute("data-index"), 10);
+                if (!isNaN(index)) {
+                    selectedImages.splice(index, 1);
+                    renderImagePreviews();
+                }
+            });
+        });
+    }
+
+    // Submit Form Create Listing
+    document.getElementById("createListingForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+
+        const itemName = itemNameInput.value.trim();
+        const rawPrice = priceInput.value.trim();
+        const description = descInput.value.trim();
+
+        let isValid = true;
+
+        if (!itemName) {
+            setFieldError("itemName", "itemNameError", "Nama barang wajib diisi.");
+            isValid = false;
+        } else if (itemName.length > 150) {
+            setFieldError("itemName", "itemNameError", "Nama barang maksimal 150 karakter.");
+            isValid = false;
+        }
+
+        if (!rawPrice) {
+            setFieldError("price", "priceError", "Harga barang wajib diisi.");
+            isValid = false;
+        } else if (!/^\d+$/.test(rawPrice)) {
+            setFieldError("price", "priceError", "Harga harus berupa angka murni tanpa pemisah ribuan (contoh: 150000).");
+            isValid = false;
+        } else if (Number(rawPrice) <= 0) {
+            setFieldError("price", "priceError", "Harga barang harus lebih dari 0.");
+            isValid = false;
+        }
+
+        if (!description) {
+            setFieldError("description", "descriptionError", "Deskripsi barang wajib diisi.");
+            isValid = false;
+        } else if (description.length > 2000) {
+            setFieldError("description", "descriptionError", "Deskripsi maksimal 2000 karakter.");
+            isValid = false;
+        }
+
+        if (selectedImages.length < 1) {
+            setFieldError("uploadDropzone", "imagesError", "Unggah minimal 1 foto produk.");
+            isValid = false;
+        } else if (selectedImages.length > MAX_IMAGES) {
+            setFieldError("uploadDropzone", "imagesError", "Maksimal 10 foto produk yang diperbolehkan.");
+            isValid = false;
+        }
+
+        if (!isValid) return;
+
+        btnSubmit.disabled = true;
+        btnSubmit.textContent = "Creating...";
+
+        const res = await apiRequest("/products", {
+            method: "POST",
+            timeout: 25000,
+            body: JSON.stringify({
+                itemName,
+                price: Number(rawPrice),
+                description,
+                images: selectedImages.map(img => img.dataUrl)
+            })
+        });
+
+        btnSubmit.disabled = false;
+        btnSubmit.textContent = "Create Listing";
+
+        if (res.ok) {
+            showToast(res.data?.message || "Barang berhasil ditambahkan!", "success");
+            setTimeout(() => {
+                window.location.href = "/Index";
+            }, 1000);
+        } else if (res.status === 503 || res.status === 504) {
+            showToast(res.data?.message || "Koneksi terputus saat mengunggah, silakan coba lagi", "error");
+        } else {
+            showToast(res.data?.message || "Gagal menambahkan barang. Periksa kembali input Anda.", "error");
+        }
+    });
+</script>
+}
